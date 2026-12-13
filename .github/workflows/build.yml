@@ -1,4 +1,4 @@
-name: Build Vero Assistant APK
+name: Build Vero Assistant APK (Vosk Offline)
 
 on:
   push:
@@ -24,12 +24,24 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Download Offline Vosk Model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q model.zip
+          rm -rf app/src/main/assets/model-en-us
+          mv vosk-model-small-en-us-0.15 app/src/main/assets/model-en-us
+          if [ ! -f app/src/main/assets/model-en-us/uuid ]; then
+            echo "vero-model-en-us-0.15" > app/src/main/assets/model-en-us/uuid
+          fi
+          rm model.zip
+
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload Vero APK
         uses: actions/upload-artifact@v4
         with:
-          name: Vero-Assistant-APK
+          name: Vero-Assistant-Vosk-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
