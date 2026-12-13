@@ -1,1 +1,2 @@
--keep class ai.picovoice.** { *; }
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }

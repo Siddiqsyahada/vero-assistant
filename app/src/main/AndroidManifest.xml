@@ -19,7 +19,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.VeroMain">
 
-        <!-- Halaman Pengaturan Utama (Muncul saat ikon aplikasi dibuka) -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -30,7 +29,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Popup Melayang Mirip Google Assistant -->
         <activity
             android:name=".AssistActivity"
             android:exported="true"
@@ -41,20 +39,17 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.VeroPopup">
 
-            <!-- Mendaftarkan Vero sebagai pengganti Google Assistant -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
-        <!-- Service Pendengar "Hey Vero" di Latar Belakang -->
         <service
             android:name=".VeroWakeService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <!-- Auto-start listener setelah HP restart jika diaktifkan -->
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"

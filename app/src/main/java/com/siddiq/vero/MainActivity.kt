@@ -9,13 +9,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
@@ -24,10 +22,9 @@ import androidx.core.content.ContextCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvServiceStatus: TextView
-    private lateinit var tvPpnStatus: TextView
     private lateinit var etGasUrl: EditText
     private lateinit var etGasToken: EditText
-    private lateinit var etPicovoiceKey: EditText
+    private lateinit var etWakePhrases: EditText
     private lateinit var switchWakeWord: SwitchCompat
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -37,42 +34,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val pickPpnLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
-            try {
-                val destFile = VeroPrefs.getInternalPpnFile(this)
-                contentResolver.openInputStream(uri)?.use { input ->
-                    destFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
-                val fileName = getFileNameFromUri(uri)
-                VeroPrefs.setPpnDisplayName(this, fileName)
-                refreshPpnLabel()
-                Toast.makeText(this, "Model '$fileName' berhasil disimpan!", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Gagal menyalin file: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         tvServiceStatus = findViewById(R.id.tvServiceStatus)
-        tvPpnStatus = findViewById(R.id.tvPpnStatus)
         etGasUrl = findViewById(R.id.etGasUrl)
         etGasToken = findViewById(R.id.etGasToken)
-        etPicovoiceKey = findViewById(R.id.etPicovoiceKey)
+        etWakePhrases = findViewById(R.id.etWakePhrases)
         switchWakeWord = findViewById(R.id.switchWakeWord)
 
-        // Muat pengaturan tersimpan
         etGasUrl.setText(VeroPrefs.getGasUrl(this))
         etGasToken.setText(VeroPrefs.getGasToken(this))
-        etPicovoiceKey.setText(VeroPrefs.getPicovoiceKey(this))
+        etWakePhrases.setText(VeroPrefs.getWakePhrasesRaw(this))
         switchWakeWord.isChecked = VeroPrefs.isWakeEnabled(this)
-        refreshPpnLabel()
 
         requestNeededPermissions()
 
@@ -102,30 +77,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.btnPickPpn).setOnClickListener {
-            pickPpnLauncher.launch("*/*")
-        }
-
         findViewById<Button>(R.id.btnSaveSettings).setOnClickListener {
             val url = etGasUrl.text.toString().trim()
             val token = etGasToken.text.toString().trim()
-            val pico = etPicovoiceKey.text.toString().trim()
+            val phrases = etWakePhrases.text.toString().trim()
             val wake = switchWakeWord.isChecked
 
-            if (wake && (pico.isEmpty() || !VeroPrefs.hasPpnModel(this))) {
-                Toast.makeText(
-                    this,
-                    "Isi Picovoice AccessKey & pilih file .ppn dulu untuk mengaktifkan 'Hey Vero'.",
-                    Toast.LENGTH_LONG
-                ).show()
-                switchWakeWord.isChecked = false
-                VeroPrefs.saveSettings(this, url, token, pico, false)
-                stopWakeService()
-                return@setOnClickListener
-            }
-
-            VeroPrefs.saveSettings(this, url, token, pico, wake)
+            VeroPrefs.saveSettings(this, url, token, phrases, wake)
             if (wake) {
+                // Restart service supaya grammar kata pemicu terbaru langsung diterapkan
+                stopService(Intent(this, VeroWakeService::class.java))
                 startWakeService()
             } else {
                 stopWakeService()
@@ -154,26 +115,6 @@ class MainActivity : AppCompatActivity() {
         try {
             unregisterReceiver(statusReceiver)
         } catch (_: Exception) {}
-    }
-
-    private fun refreshPpnLabel() {
-        if (VeroPrefs.hasPpnModel(this)) {
-            val name = VeroPrefs.getPpnDisplayName(this).ifEmpty { "hey_vero_android.ppn" }
-            tvPpnStatus.text = "✅ File Wake Word: $name"
-        } else {
-            tvPpnStatus.text = "❌ File Wake Word (.ppn): Belum dipilih"
-        }
-    }
-
-    private fun getFileNameFromUri(uri: Uri): String {
-        var result = "hey_vero_android.ppn"
-        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0 && cursor.moveToFirst()) {
-                result = cursor.getString(idx)
-            }
-        }
-        return result
     }
 
     private fun requestNeededPermissions() {

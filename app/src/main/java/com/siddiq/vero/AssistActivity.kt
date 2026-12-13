@@ -9,6 +9,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -43,6 +45,7 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var lastSpeechText: String = ""
     private var triggeredByVoice: Boolean = true
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     // 0 = AUTO (ikut mode HP / earphone), 1 = SELALU SUARA, 2 = BISU (TEKS SAJA)
     private var audioMode = 0
@@ -85,7 +88,9 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
 
-        // Tombol siklus mode suara: AUTO -> SUARA -> BISU
+        // Jeda listener Vosk agar mikrofon tidak bentrok dengan STT Indonesia
+        sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
+
         btnAudioMode.setOnClickListener {
             audioMode = (audioMode + 1) % 3
             updateAudioButtonLabel()
@@ -99,7 +104,8 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         btnMic.setOnClickListener {
             triggeredByVoice = true
             tts?.stop()
-            startListening()
+            sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
+            mainHandler.postDelayed({ startListening() }, 120)
         }
 
         btnSend.setOnClickListener {
@@ -120,7 +126,6 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             } else false
         }
 
-        // Shortcut chip untuk 1-tap tanpa suara di tempat ramai
         findViewById<TextView>(R.id.chipToday).setOnClickListener {
             triggeredByVoice = false
             kirimKeAppsScript("rekap hari ini")
@@ -136,7 +141,7 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (triggeredByVoice || intent?.action == Intent.ACTION_ASSIST) {
             triggeredByVoice = true
-            startListening()
+            mainHandler.postDelayed({ startListening() }, 180)
         }
     }
 
@@ -146,8 +151,15 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (intent.getBooleanExtra("FROM_WAKE_WORD", false) || intent.action == Intent.ACTION_ASSIST) {
             triggeredByVoice = true
             tts?.stop()
-            startListening()
+            sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
+            mainHandler.postDelayed({ startListening() }, 180)
         }
+    }
+
+    private fun sendWakeControl(action: String) {
+        sendBroadcast(Intent(action).apply {
+            setPackage(packageName)
+        })
     }
 
     private fun updateAudioButtonLabel() {
@@ -309,9 +321,12 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
+        // Hidupkan kembali pendengar Vosk saat popup ditutup
+        sendWakeControl("com.siddiq.vero.RESUME_WAKE")
         super.onDestroy()
     }
 }

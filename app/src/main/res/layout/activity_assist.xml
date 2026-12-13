@@ -18,7 +18,6 @@
         android:paddingTop="10dp"
         android:paddingBottom="18dp">
 
-        <!-- Garis Indikator Atas ala Google Assistant -->
         <View
             android:layout_width="44dp"
             android:layout_height="4dp"
@@ -26,7 +25,6 @@
             android:layout_marginBottom="12dp"
             android:background="#38BDF8" />
 
-        <!-- Header: Status & Tombol Mode Audio (AUTO / SUARA / BISU) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -55,7 +53,6 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Transkrip Ucapan User -->
         <TextView
             android:id="@+id/tvUserSpeech"
             android:layout_width="match_parent"
@@ -66,7 +63,6 @@
             android:textStyle="italic"
             android:visibility="gone" />
 
-        <!-- Balasan AI (Bisa di-scroll jika rekap panjang) -->
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -83,7 +79,6 @@
                 android:textSize="15sp" />
         </ScrollView>
 
-        <!-- Shortcut Cepat (1-Tap saat di keramaian) -->
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -132,7 +127,6 @@
             </LinearLayout>
         </HorizontalScrollView>
 
-        <!-- Bar Bawah: Mic + Kolom Ketik (Untuk di Keramaian) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

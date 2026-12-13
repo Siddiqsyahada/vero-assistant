@@ -11,7 +11,6 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <!-- Header -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -24,11 +23,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Asisten Keuangan Pribadi • Ringan &amp; Tanpa Google Assistant"
+            android:text="Asisten Keuangan Pribadi • 100% Offline Wake Word (Gratis Tanpa Akun)"
             android:textColor="#94A3B8"
             android:textSize="13sp" />
 
-        <!-- Status Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -47,16 +45,14 @@
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvPpnStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="File Wake Word (.ppn): Belum dipilih"
-                android:textColor="#94A3B8"
+                android:text="Engine: Vosk Offline (Tanpa API Key &amp; Tanpa Trial)"
+                android:textColor="#34D399"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Tombol Aksi Cepat -->
         <Button
             android:id="@+id/btnTestPopup"
             android:layout_width="match_parent"
@@ -99,7 +95,6 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Bagian 1: Koneksi Google Apps Script -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -135,12 +130,11 @@
             android:textColorHint="#64748B"
             android:textSize="13sp" />
 
-        <!-- Bagian 2: Wake Word "Hey Vero" (Opsional) -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="2. PANGGILAN SUARA 'HEY VERO' (OPSIONAL)"
+            android:text="2. PANGGILAN SUARA OFFLINE (TANPA AKUN)"
             android:textColor="#38BDF8"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -149,32 +143,21 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Daftar gratis di console.picovoice.ai untuk mendapat AccessKey dan file model 'Hey Vero' (.ppn)."
+            android:text="Pisahkan dengan koma jika ingin beberapa kata pemicu (huruf kecil, contoh: hey vero, hai vero)."
             android:textColor="#94A3B8"
             android:textSize="12sp" />
 
         <EditText
-            android:id="@+id/etPicovoiceKey"
+            android:id="@+id/etWakePhrases"
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="8dp"
             android:background="@drawable/bg_input_box"
-            android:hint="Tempel Picovoice AccessKey di sini..."
+            android:hint="hey vero, hai vero"
             android:inputType="text"
             android:paddingHorizontal="12dp"
             android:textColor="#FFFFFF"
             android:textColorHint="#64748B"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btnPickPpn"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#1E293B"
-            android:text="📂 Pilih File Model (.ppn) dari Penyimpanan HP"
-            android:textAllCaps="false"
-            android:textColor="#38BDF8"
             android:textSize="13sp" />
 
         <androidx.appcompat.widget.SwitchCompat
@@ -182,7 +165,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="8dp"
-            android:text="Aktifkan Pendengar 'Hey Vero' di Latar Belakang"
+            android:text="Aktifkan Pendengar 'Hey Vero' Offline"
             android:textColor="#F8FAFC"
             android:textSize="14sp" />
 
