@@ -105,10 +105,10 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         btnSend.setOnClickListener {
             val text = etInput.text.toString().trim()
             if (text.isNotEmpty()) {
-                triggeredByVoice = false // Ketik manual = otomatis hening di mode AUTO
+                triggeredByVoice = false
                 etInput.setText("")
                 tvUserSpeech.visibility = View.VISIBLE
-                tvUserSpeech.text = ""$text""
+                tvUserSpeech.text = "\"$text\""
                 kirimKeAppsScript(text)
             }
         }
@@ -183,7 +183,7 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val list = partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if (!list.isNullOrEmpty()) {
                     tvUserSpeech.visibility = View.VISIBLE
-                    tvUserSpeech.text = ""${list[0]}""
+                    tvUserSpeech.text = "\"${list[0]}\""
                 }
             }
             override fun onResults(results: Bundle?) {
@@ -191,7 +191,7 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 val finalText = list?.firstOrNull()?.trim().orEmpty()
                 if (finalText.isNotEmpty()) {
                     tvUserSpeech.visibility = View.VISIBLE
-                    tvUserSpeech.text = ""$finalText""
+                    tvUserSpeech.text = "\"$finalText\""
                     kirimKeAppsScript(finalText)
                 } else {
                     tvStatus.text = "✨ Vero siap"
@@ -277,10 +277,9 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun shouldSpeakOut(): Boolean {
-        if (audioMode == 1) return true   // Dipaksa Suara
-        if (audioMode == 2) return false  // Dipaksa Bisu
+        if (audioMode == 1) return true
+        if (audioMode == 2) return false
 
-        // Mode AUTO: cek apakah memakai earphone / TWS
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val hasHeadset = devices.any {
@@ -292,11 +291,9 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         if (hasHeadset) return true
 
-        // Jika HP Silent / Getar / Volume media 0 -> jangan bersuara di keramaian
         if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return false
         if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) return false
 
-        // Jika user mengetik / menekan chip -> cukup teks saja
         return triggeredByVoice
     }
 
