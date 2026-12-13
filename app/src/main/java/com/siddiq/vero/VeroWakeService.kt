@@ -18,6 +18,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
@@ -36,19 +37,20 @@ class VeroWakeService : Service(), RecognitionListener {
     private var popupConfirmedOpen: Boolean = false
     private val serviceHandler = Handler(Looper.getMainLooper())
 
-    private val defaultPhoneticAliases = listOf(
-        "hey vero", "hai vero", "hi vero", "hey vera", "hai vera", "hi vera",
-        "hey very", "hai very", "hi very", "a very", "hay very", "eh very",
-        "hey hero", "hai hero", "hi hero", "a hero",
-        "hey zero", "hai zero", "hi zero", "a zero",
-        "hey pharaoh", "hi pharaoh", "hey faro", "hi faro", "hey varo", "hi varo",
-        "hey fero", "hi fero", "hey ferro", "hi ferro",
-        "hey beryl", "hi beryl", "hey bureau", "hi bureau",
-        "hey viral", "hey barrel", "hey arrow", "hey peril", "hey carol",
-        "a vero", "a vera", "hay vero", "eh vero", "hey bro"
+    // Sliding window buffer untuk menggabungkan kata yang terpotong jeda (misal "hay" lalu "zero"/"vera")
+    private var previousChunkText: String = ""
+    private var previousChunkTime: Long = 0L
+
+    private val veroSecondWordPhonetics = listOf(
+        "vero", "vera", "very", "zero", "hero", "arrow", "bureau", "pharaoh",
+        "ferry", "berry", "barry", "larry", "terry", "jerry", "perry", "carol",
+        "barrel", "viral", "bro", "pro", "row", "rose", "road", "role", "roll",
+        "will", "well", "where", "wear", "fair", "fear", "four", "for", "free",
+        "from", "world", "word", "work", "there", "you", "your", "go", "no",
+        "know", "so", "show", "low", "law", "raw", "draw", "jarvis"
     )
 
-    private val phoneticVeroRegex = Regex("\\b(hey|hai|hi|hay|eh|a)\\s+(v|f|b|h|z|ph)[aeiou]{1,2}[rl][aeiouy]{1,2}\\b")
+    private val wakePrefixes = listOf("hey", "hi", "hay", "a", "eh", "okay", "ok")
 
     private val popupWatchdogRunnable = Runnable {
         if (isPausedForPopup && !popupConfirmedOpen) {
@@ -76,6 +78,7 @@ class VeroWakeService : Service(), RecognitionListener {
                 "com.siddiq.vero.RESUME_WAKE" -> {
                     isPausedForPopup = false
                     popupConfirmedOpen = false
+                    previousChunkText = ""
                     serviceHandler.removeCallbacks(popupWatchdogRunnable)
                     if (model != null && speechService == null) {
                         startVoskListening()
@@ -179,11 +182,39 @@ class VeroWakeService : Service(), RecognitionListener {
         )
     }
 
+    private fun buildWakeGrammarJson(): String {
+        val candidates = LinkedHashSet<String>()
+        for (phrase in wakePhrases) {
+            candidates.add(phrase)
+            for (word in phrase.split(" ")) {
+                if (word.isNotBlank()) candidates.add(word.trim())
+            }
+        }
+        for (prefix in wakePrefixes) {
+            candidates.add(prefix)
+            for (second in veroSecondWordPhonetics) {
+                candidates.add("$prefix $second")
+            }
+        }
+        // [unk] menangkap kata di luar kamus Inggris (seperti nama "vero" dengan logat Indonesia)
+        candidates.add("[unk]")
+
+        val arr = JSONArray()
+        for (item in candidates) {
+            arr.put(item)
+        }
+        return arr.toString()
+    }
+
     private fun startVoskListening() {
         val activeModel = model ?: return
         releaseMicrophoneCompletely()
         try {
-            val recognizer = Recognizer(activeModel, 16000.0f)
+            val recognizer = try {
+                Recognizer(activeModel, 16000.0f, buildWakeGrammarJson())
+            } catch (_: Exception) {
+                Recognizer(activeModel, 16000.0f)
+            }
             speechService = SpeechService(recognizer, 16000.0f)
             speechService?.startListening(this)
             broadcastStatus("🟢 Aktif mendengarkan '${wakePhrases.first()}'")
@@ -201,40 +232,68 @@ class VeroWakeService : Service(), RecognitionListener {
         speechService = null
     }
 
-    private fun isWakePhraseDetected(spokenText: String): Boolean {
-        val normalized = spokenText.lowercase()
+    private fun isWakePhraseDetected(rawText: String): Boolean {
+        val clean = rawText.lowercase().replace(Regex("\\s+"), " ").trim()
+        if (clean.isEmpty()) return false
+
+        // 1. Cek pola "hey/hi/hay + [unk]" (Vosk menangkap "hey" + nama "vero" non-Inggris)
+        val usesDefaultVero = wakePhrases.any { it.contains("vero") }
+        if (usesDefaultVero) {
+            if (Regex("\\b(hey|hi|hay|eh|a)\\s+\\[unk\\]").containsMatchIn(clean)) {
+                return true
+            }
+        }
+
+        val normalized = clean
+            .replace("[unk]", " ")
             .replace(Regex("[^a-z0-9\\s]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
         if (normalized.isEmpty()) return false
 
+        // 2. Cocokkan frasa custom user secara langsung
         if (wakePhrases.any { phrase -> normalized.contains(phrase) }) {
             return true
         }
 
-        val usesDefaultVero = wakePhrases.any { it.contains("vero") }
+        // 3. Cocokkan kombinasi awalan "hey/hai/hi" + kemiripan fonetik "vero"
         if (usesDefaultVero) {
-            if (defaultPhoneticAliases.any { alias -> normalized.contains(alias) }) {
-                return true
-            }
-            if (phoneticVeroRegex.containsMatchIn(normalized)) {
-                return true
+            for (prefix in wakePrefixes) {
+                for (second in veroSecondWordPhonetics) {
+                    if (normalized.contains("$prefix $second")) {
+                        return true
+                    }
+                }
             }
         }
         return false
     }
 
-    private fun checkAndTrigger(jsonHypothesis: String, key: String) {
+    private fun checkAndTrigger(jsonHypothesis: String, key: String, isFinal: Boolean) {
         if (isPausedForPopup || jsonHypothesis.isBlank()) return
         try {
             val text = JSONObject(jsonHypothesis).optString(key, "").trim()
-            if (text.isNotEmpty()) {
-                broadcastHeard(text)
+            if (text.isEmpty()) return
+
+            val displayClean = text.replace("[unk]", "(vero?)").trim()
+            broadcastHeard(displayClean)
+
+            val now = System.currentTimeMillis()
+            val combinedWindow = if (previousChunkText.isNotEmpty() && (now - previousChunkTime) < 2600L) {
+                "$previousChunkText $text"
+            } else {
+                text
             }
-            if (isWakePhraseDetected(text)) {
-                val now = System.currentTimeMillis()
+
+            if (isFinal) {
+                previousChunkText = text
+                previousChunkTime = now
+            }
+
+            if (isWakePhraseDetected(text) || isWakePhraseDetected(combinedWindow)) {
                 if (now - lastTriggerTime < 2200L) return
                 lastTriggerTime = now
+                previousChunkText = ""
 
                 isPausedForPopup = true
                 popupConfirmedOpen = false
@@ -292,15 +351,15 @@ class VeroWakeService : Service(), RecognitionListener {
     }
 
     override fun onPartialResult(hypothesis: String?) {
-        if (hypothesis != null) checkAndTrigger(hypothesis, "partial")
+        if (hypothesis != null) checkAndTrigger(hypothesis, "partial", false)
     }
 
     override fun onResult(hypothesis: String?) {
-        if (hypothesis != null) checkAndTrigger(hypothesis, "text")
+        if (hypothesis != null) checkAndTrigger(hypothesis, "text", true)
     }
 
     override fun onFinalResult(hypothesis: String?) {
-        if (hypothesis != null) checkAndTrigger(hypothesis, "text")
+        if (hypothesis != null) checkAndTrigger(hypothesis, "text", true)
     }
 
     override fun onError(exception: Exception?) {

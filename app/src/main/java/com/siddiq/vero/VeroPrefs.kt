@@ -11,8 +11,19 @@ object VeroPrefs {
     private const val KEY_TTS_PROVIDER = "tts_provider" // 0 = ElevenLabs AI, 1 = OpenAI TTS (Onyx), 2 = Lokal HP
     private const val KEY_TTS_API_KEY = "tts_api_key"
     private const val KEY_TTS_VOICE_ID = "tts_voice_id"
+    private const val KEY_TTS_SPEED = "tts_speed"
 
-    const val DEFAULT_ELEVENLABS_VOICE_ID = "onwK4e9ZLuTAKqWW03F9" // Daniel (Calm, authoritative male)
+    // Brian: Deep, resonant, natural, #1 most popular assistant voice on ElevenLabs
+    const val DEFAULT_ELEVENLABS_VOICE_ID = "nPczCjzI2devNBz1zQrb"
+
+    data class VoicePreset(val label: String, val id: String)
+
+    val ELEVENLABS_MALE_PRESETS = listOf(
+        VoicePreset("Brian (Natural & Berwibawa)", "nPczCjzI2devNBz1zQrb"),
+        VoicePreset("Adam (Tegas, Jelas & Populer)", "pNInz6obpgDQGcFmaJgB"),
+        VoicePreset("Liam (Muda, Responsif & Modern)", "TX3LPaxmHKxFdv7VOQHJ"),
+        VoicePreset("Charlie (Santai & Manusiawi)", "IKne3meq5aSn9XLyUdCD")
+    )
 
     fun getGasUrl(ctx: Context): String =
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -54,10 +65,27 @@ object VeroPrefs {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getString(KEY_TTS_API_KEY, "")?.trim().orEmpty()
 
-    fun getTtsVoiceId(ctx: Context): String =
-        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    fun getTtsVoiceId(ctx: Context): String {
+        val saved = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getString(KEY_TTS_VOICE_ID, DEFAULT_ELEVENLABS_VOICE_ID)?.trim().orEmpty()
-            .ifEmpty { DEFAULT_ELEVENLABS_VOICE_ID }
+        // Auto-upgrade old slow Daniel default to Brian
+        return if (saved.isEmpty() || saved == "onwK4e9ZLuTAKqWW03F9") {
+            DEFAULT_ELEVENLABS_VOICE_ID
+        } else {
+            saved
+        }
+    }
+
+    fun getTtsSpeed(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getFloat(KEY_TTS_SPEED, 1.08f)
+
+    fun setTtsSpeed(ctx: Context, speed: Float) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_TTS_SPEED, speed)
+            .apply()
+    }
 
     fun saveSettings(
         ctx: Context,

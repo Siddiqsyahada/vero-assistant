@@ -11,8 +11,8 @@ android {
         applicationId = "com.siddiq.vero"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "2.4-neural-ai-voice"
+        versionCode = 7
+        versionName = "2.5-voice-wake-fix"
     }
 
     buildTypes {

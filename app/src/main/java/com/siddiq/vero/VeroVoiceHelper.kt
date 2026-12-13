@@ -3,6 +3,7 @@ package com.siddiq.vero
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -22,6 +23,7 @@ class VeroVoiceManager(
     private var localTtsReady = false
     private var pendingLocalSpeech: String? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     init {
@@ -52,13 +54,15 @@ class VeroVoiceManager(
     fun updateStatusSummary() {
         val provider = VeroPrefs.getTtsProvider(context)
         val apiKey = VeroPrefs.getTtsApiKey(context)
+        val voiceId = VeroPrefs.getTtsVoiceId(context)
+        val presetName = VeroPrefs.ELEVENLABS_MALE_PRESETS.firstOrNull { it.id == voiceId }?.label ?: "Custom"
         val msg = when {
             provider == 0 && apiKey.isNotEmpty() ->
-                "🎙️ Suara Aktif: ElevenLabs Neural AI (Bahasa Indonesia)"
+                "🎙️ Suara Aktif: ElevenLabs Multilingual v2 • $presetName"
             provider == 1 && apiKey.isNotEmpty() ->
-                "🎙️ Suara Aktif: OpenAI Neural AI - Onyx (Bahasa Indonesia)"
+                "🎙️ Suara Aktif: OpenAI Neural AI - Onyx (Volume Boost)"
             else ->
-                "🎙️ Suara Aktif: Lokal HP (Isi API Key di bawah untuk suara AI manusiawi)"
+                "🎙️ Suara Aktif: Lokal HP (Isi API Key untuk suara AI natural)"
         }
         mainHandler.post { onStatusUpdate?.invoke(msg) }
     }
@@ -74,18 +78,19 @@ class VeroVoiceManager(
 
         val provider = VeroPrefs.getTtsProvider(context)
         val apiKey = VeroPrefs.getTtsApiKey(context)
+        val speed = VeroPrefs.getTtsSpeed(context)
 
         if ((provider == 0 || provider == 1) && apiKey.isNotEmpty()) {
             thread {
                 val audioFile = try {
                     if (provider == 0) {
-                        fetchElevenLabsAudio(cleanText, apiKey, VeroPrefs.getTtsVoiceId(context))
+                        fetchElevenLabsAudio(cleanText, apiKey, VeroPrefs.getTtsVoiceId(context), speed)
                     } else {
-                        fetchOpenAiAudio(cleanText, apiKey)
+                        fetchOpenAiAudio(cleanText, apiKey, speed)
                     }
                 } catch (e: Exception) {
                     mainHandler.post {
-                        onStatusUpdate?.invoke("⚠️ API Suara gagal (${e.message}), beralih ke suara lokal")
+                        onStatusUpdate?.invoke("⚠️ API Suara gagal (${e.message}), beralih ke lokal")
                     }
                     null
                 }
@@ -101,7 +106,7 @@ class VeroVoiceManager(
         }
     }
 
-    private fun fetchElevenLabsAudio(text: String, apiKey: String, voiceId: String): File? {
+    private fun fetchElevenLabsAudio(text: String, apiKey: String, voiceId: String, speed: Float): File? {
         val url = URL("https://api.elevenlabs.io/v1/text-to-speech/$voiceId")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -113,12 +118,17 @@ class VeroVoiceManager(
             readTimeout = 20000
         }
 
+        val clampedSpeed = speed.coerceIn(0.75f, 1.20f)
         val payload = JSONObject().apply {
             put("text", text)
-            put("model_id", "eleven_flash_v2_5")
+            // eleven_multilingual_v2 adalah model paling natural & stabil untuk Bahasa Indonesia
+            put("model_id", "eleven_multilingual_v2")
             put("voice_settings", JSONObject().apply {
-                put("stability", 0.55)
-                put("similarity_boost", 0.78)
+                put("stability", 0.45)
+                put("similarity_boost", 0.80)
+                put("style", 0.15)
+                put("use_speaker_boost", true)
+                put("speed", clampedSpeed.toDouble())
             })
         }.toString()
 
@@ -138,7 +148,7 @@ class VeroVoiceManager(
         return outFile
     }
 
-    private fun fetchOpenAiAudio(text: String, apiKey: String): File? {
+    private fun fetchOpenAiAudio(text: String, apiKey: String, speed: Float): File? {
         val url = URL("https://api.openai.com/v1/audio/speech")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -153,6 +163,7 @@ class VeroVoiceManager(
             put("model", "tts-1")
             put("input", text)
             put("voice", "onyx")
+            put("speed", speed.coerceIn(0.80f, 1.30f).toDouble())
             put("response_format", "mp3")
         }.toString()
 
@@ -174,31 +185,57 @@ class VeroVoiceManager(
 
     private fun playMp3File(file: File, fallbackText: String) {
         try {
-            mediaPlayer?.release()
-            mediaPlayer = MediaPlayer().apply {
+            releaseMediaResources()
+            val player = MediaPlayer().apply {
+                // Gunakan USAGE_MEDIA agar memakai jalur volume penuh HP (bukan jalur assistant yang dipelankan sistem)
                 setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build()
                 )
                 setDataSource(file.absolutePath)
+                setVolume(1.0f, 1.0f)
                 setOnCompletionListener {
-                    it.release()
-                    if (mediaPlayer === it) mediaPlayer = null
+                    releaseMediaResources()
                 }
-                setOnErrorListener { mp, _, _ ->
-                    mp.release()
-                    if (mediaPlayer === mp) mediaPlayer = null
+                setOnErrorListener { _, _, _ ->
+                    releaseMediaResources()
                     speakWithLocalTts(fallbackText)
                     true
                 }
                 prepare()
-                start()
             }
+
+            // Tambahkan penguat volume (+4.5 dB) agar suara AI lantang & jelas di speaker HP
+            try {
+                loudnessEnhancer = LoudnessEnhancer(player.audioSessionId).apply {
+                    setTargetGain(450)
+                    enabled = true
+                }
+            } catch (_: Exception) {}
+
+            mediaPlayer = player
+            player.start()
         } catch (_: Exception) {
+            releaseMediaResources()
             speakWithLocalTts(fallbackText)
         }
+    }
+
+    private fun releaseMediaResources() {
+        try {
+            loudnessEnhancer?.release()
+        } catch (_: Exception) {}
+        loudnessEnhancer = null
+
+        try {
+            if (mediaPlayer?.isPlaying == true) {
+                mediaPlayer?.stop()
+            }
+            mediaPlayer?.release()
+        } catch (_: Exception) {}
+        mediaPlayer = null
     }
 
     private fun speakWithLocalTts(text: String) {
@@ -212,9 +249,8 @@ class VeroVoiceManager(
     }
 
     private fun configureLocalIndonesianVoice(tts: TextToSpeech) {
-        // Pitch 0.98 agar tidak terdengar logam/robot seperti saat diturunkan terlalu rendah
         tts.setPitch(0.98f)
-        tts.setSpeechRate(1.03f)
+        tts.setSpeechRate(VeroPrefs.getTtsSpeed(context))
         tts.setLanguage(Locale("id", "ID"))
 
         val indoVoices = try {
@@ -243,14 +279,7 @@ class VeroVoiceManager(
     }
 
     fun stop() {
-        try {
-            if (mediaPlayer?.isPlaying == true) {
-                mediaPlayer?.stop()
-            }
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
-        mediaPlayer = null
-
+        releaseMediaResources()
         try {
             localTts?.stop()
         } catch (_: Exception) {}

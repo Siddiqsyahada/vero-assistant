@@ -33,10 +33,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etWakePhrases: EditText
     private lateinit var switchWakeWord: SwitchCompat
     private lateinit var btnTtsProvider: Button
+    private lateinit var btnVoicePreset: Button
+    private lateinit var btnVoiceSpeed: Button
     private lateinit var btnOverlayPermission: Button
 
     private var voiceManager: VeroVoiceManager? = null
     private var suppressSwitchCallback = false
+    private val speedOptions = listOf(1.00f, 1.08f, 1.15f)
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -66,6 +69,8 @@ class MainActivity : AppCompatActivity() {
         etWakePhrases = findViewById(R.id.etWakePhrases)
         switchWakeWord = findViewById(R.id.switchWakeWord)
         btnTtsProvider = findViewById(R.id.btnTtsProvider)
+        btnVoicePreset = findViewById(R.id.btnVoicePreset)
+        btnVoiceSpeed = findViewById(R.id.btnVoiceSpeed)
         btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
 
         etGasUrl.setText(VeroPrefs.getGasUrl(this))
@@ -83,6 +88,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         updateTtsProviderLabel()
+        updateVoicePresetLabel()
+        updateVoiceSpeedLabel()
         updateOverlayStatusUi()
         requestNeededPermissions()
 
@@ -123,11 +130,31 @@ class MainActivity : AppCompatActivity() {
             voiceManager?.updateStatusSummary()
         }
 
+        btnVoicePreset.setOnClickListener {
+            val presets = VeroPrefs.ELEVENLABS_MALE_PRESETS
+            val currentId = etTtsVoiceId.text.toString().trim()
+            val idx = presets.indexOfFirst { it.id == currentId }
+            val next = presets[(idx + 1) % presets.size]
+            etTtsVoiceId.setText(next.id)
+            saveCurrentInputsToPrefs(switchWakeWord.isChecked)
+            updateVoicePresetLabel()
+            voiceManager?.updateStatusSummary()
+        }
+
+        btnVoiceSpeed.setOnClickListener {
+            val current = VeroPrefs.getTtsSpeed(this)
+            val idx = speedOptions.indexOfFirst { kotlin.math.abs(it - current) < 0.02f }
+            val nextSpeed = speedOptions[(idx + 1) % speedOptions.size]
+            VeroPrefs.setTtsSpeed(this, nextSpeed)
+            updateVoiceSpeedLabel()
+        }
+
         findViewById<Button>(R.id.btnTestVoice).setOnClickListener {
             saveCurrentInputsToPrefs(switchWakeWord.isChecked)
+            updateVoicePresetLabel()
             voiceManager?.updateStatusSummary()
             voiceManager?.speak(
-                "Selamat datang kembali, Siddiq. Seluruh sistem keuangan telah sinkron dan siap menerima instruksi Anda."
+                "Halo Siddiq! Pengeluaran kopi dua puluh lima ribu rupiah sudah tercatat di rekening Mandiri. Saldo kamu masih aman."
             )
         }
 
@@ -153,6 +180,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSaveSettings).setOnClickListener {
             val wake = switchWakeWord.isChecked
             saveCurrentInputsToPrefs(wake)
+            updateVoicePresetLabel()
             voiceManager?.updateStatusSummary()
             if (wake) {
                 if (!Settings.canDrawOverlays(this)) {
@@ -216,8 +244,23 @@ class MainActivity : AppCompatActivity() {
         btnTtsProvider.text = when (VeroPrefs.getTtsProvider(this)) {
             1 -> "🧠 Engine: OpenAI TTS (Onyx)"
             2 -> "📱 Engine: Suara Lokal HP"
-            else -> "🧠 Engine: ElevenLabs AI (J.A.R.V.I.S.)"
+            else -> "🧠 Engine: ElevenLabs AI"
         }
+    }
+
+    private fun updateVoicePresetLabel() {
+        val currentId = etTtsVoiceId.text.toString().trim()
+        val preset = VeroPrefs.ELEVENLABS_MALE_PRESETS.firstOrNull { it.id == currentId }
+        btnVoicePreset.text = if (preset != null) {
+            "🎭 ${preset.label.substringBefore(" (")}"
+        } else {
+            "🎭 Custom Voice ID"
+        }
+    }
+
+    private fun updateVoiceSpeedLabel() {
+        val spd = VeroPrefs.getTtsSpeed(this)
+        btnVoiceSpeed.text = String.format(java.util.Locale.US, "⚡ Tempo: %.2fx", spd)
     }
 
     override fun onStart() {
