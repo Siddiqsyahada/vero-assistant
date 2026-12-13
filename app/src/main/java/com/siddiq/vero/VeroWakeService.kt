@@ -15,7 +15,6 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
-import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
@@ -30,19 +29,27 @@ class VeroWakeService : Service(), RecognitionListener {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wakePhrases: List<String> = listOf("hey vero", "hai vero")
     private var lastTriggerTime: Long = 0L
+    private var isPausedForPopup: Boolean = false
+
+    private val defaultPhoneticAliases = listOf(
+        "hey vero", "hai vero", "hi vero", "hey vera", "hai vera", "hi vera",
+        "hey hero", "hai hero", "hi hero", "hey zero", "hai zero", "hi zero",
+        "hey pharaoh", "hi pharaoh", "hey fero", "hi fero", "hey viral",
+        "hey barrel", "hey arrow", "a vero", "a vera", "a hero"
+    )
 
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 "com.siddiq.vero.PAUSE_WAKE" -> {
-                    try {
-                        speechService?.setPause(true)
-                    } catch (_: Exception) {}
+                    isPausedForPopup = true
+                    releaseMicrophoneCompletely()
                 }
                 "com.siddiq.vero.RESUME_WAKE" -> {
-                    try {
-                        speechService?.setPause(false)
-                    } catch (_: Exception) {}
+                    isPausedForPopup = false
+                    if (model != null && speechService == null) {
+                        startVoskListening()
+                    }
                 }
             }
         }
@@ -120,7 +127,9 @@ class VeroWakeService : Service(), RecognitionListener {
             "model",
             { unpackedModel ->
                 this.model = unpackedModel
-                startVoskListening()
+                if (!isPausedForPopup) {
+                    startVoskListening()
+                }
             },
             { exception ->
                 broadcastStatus("⚠️ Gagal memuat model: ${exception.message}")
@@ -131,15 +140,9 @@ class VeroWakeService : Service(), RecognitionListener {
 
     private fun startVoskListening() {
         val activeModel = model ?: return
+        releaseMicrophoneCompletely()
         try {
-            // Gunakan grammar terbatas agar hemat RAM dan fokus pada frasa pemicu + [unk]
-            val grammarArray = JSONArray()
-            for (phrase in wakePhrases) {
-                grammarArray.put(phrase)
-            }
-            grammarArray.put("[unk]")
-
-            val recognizer = Recognizer(activeModel, 16000.0f, grammarArray.toString())
+            val recognizer = Recognizer(activeModel, 16000.0f)
             speechService = SpeechService(recognizer, 16000.0f)
             speechService?.startListening(this)
             broadcastStatus("🟢 Aktif mendengarkan '${wakePhrases.first()}'")
@@ -149,22 +152,43 @@ class VeroWakeService : Service(), RecognitionListener {
         }
     }
 
-    private fun checkAndTrigger(jsonHypothesis: String, key: String) {
-        if (jsonHypothesis.isBlank()) return
+    private fun releaseMicrophoneCompletely() {
         try {
-            val text = JSONObject(jsonHypothesis).optString(key, "").lowercase().trim()
-            if (text.isEmpty()) return
+            speechService?.stop()
+            speechService?.shutdown()
+        } catch (_: Exception) {}
+        speechService = null
+    }
 
-            val matched = wakePhrases.any { phrase -> text.contains(phrase) }
-            if (matched) {
+    private fun isWakePhraseDetected(spokenText: String): Boolean {
+        val normalized = spokenText.lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (normalized.isEmpty()) return false
+
+        if (wakePhrases.any { phrase -> normalized.contains(phrase) }) {
+            return true
+        }
+
+        val usesDefaultVero = wakePhrases.any { it.contains("vero") }
+        if (usesDefaultVero && defaultPhoneticAliases.any { alias -> normalized.contains(alias) }) {
+            return true
+        }
+        return false
+    }
+
+    private fun checkAndTrigger(jsonHypothesis: String, key: String) {
+        if (isPausedForPopup || jsonHypothesis.isBlank()) return
+        try {
+            val text = JSONObject(jsonHypothesis).optString(key, "")
+            if (isWakePhraseDetected(text)) {
                 val now = System.currentTimeMillis()
                 if (now - lastTriggerTime < 2200L) return
                 lastTriggerTime = now
 
-                // Jeda Vosk segera agar AssistActivity bisa memakai mikrofon
-                try {
-                    speechService?.setPause(true)
-                } catch (_: Exception) {}
+                isPausedForPopup = true
+                releaseMicrophoneCompletely()
 
                 val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -212,10 +236,7 @@ class VeroWakeService : Service(), RecognitionListener {
         try {
             unregisterReceiver(controlReceiver)
         } catch (_: Exception) {}
-        try {
-            speechService?.stop()
-            speechService?.shutdown()
-        } catch (_: Exception) {}
+        releaseMicrophoneCompletely()
         try {
             model?.close()
         } catch (_: Exception) {}

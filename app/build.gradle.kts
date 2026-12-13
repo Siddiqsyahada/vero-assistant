@@ -11,8 +11,8 @@ android {
         applicationId = "com.siddiq.vero"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0-vosk"
+        versionCode = 4
+        versionName = "2.2-jarvis-id"
     }
 
     buildTypes {

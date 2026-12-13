@@ -8,6 +8,7 @@ object VeroPrefs {
     private const val KEY_GAS_TOKEN = "gas_token"
     private const val KEY_WAKE_PHRASES = "wake_phrases"
     private const val KEY_WAKE_ENABLED = "wake_enabled"
+    private const val KEY_VOICE_STYLE = "voice_style" // 0 = JARVIS (tenang), 1 = NATURAL, 2 = CEPAT
 
     fun getGasUrl(ctx: Context): String =
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -33,6 +34,17 @@ object VeroPrefs {
     fun isWakeEnabled(ctx: Context): Boolean =
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_WAKE_ENABLED, false)
+
+    fun getVoiceStyle(ctx: Context): Int =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_VOICE_STYLE, 0)
+
+    fun setVoiceStyle(ctx: Context, style: Int) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_VOICE_STYLE, style)
+            .apply()
+    }
 
     fun saveSettings(ctx: Context, url: String, token: String, phrases: String, wakeEnabled: Boolean) {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)

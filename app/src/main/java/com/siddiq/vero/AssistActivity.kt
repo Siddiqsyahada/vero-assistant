@@ -28,10 +28,9 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Locale
 import kotlin.concurrent.thread
 
-class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
+class AssistActivity : AppCompatActivity() {
 
     private lateinit var tvStatus: TextView
     private lateinit var tvUserSpeech: TextView
@@ -43,6 +42,8 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    private var ttsReady: Boolean = false
+    private var pendingSpeech: String? = null
     private var lastSpeechText: String = ""
     private var triggeredByVoice: Boolean = true
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -53,7 +54,6 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Pastikan popup bisa muncul di atas layar kunci
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -77,10 +77,18 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         etInput = findViewById(R.id.etInput)
         btnSend = findViewById(R.id.btnSend)
 
-        // Tutup popup jika area gelap di luar kartu disentuh
         findViewById<View>(R.id.rootOverlay).setOnClickListener { finish() }
 
-        tts = TextToSpeech(this, this)
+        // Inisialisasi suara laki-laki Indonesia bergaya J.A.R.V.I.S.
+        tts = VeroVoiceHelper.createIndonesianTts(this) { engine, _ ->
+            ttsReady = true
+            val queued = pendingSpeech
+            if (!queued.isNullOrEmpty()) {
+                pendingSpeech = null
+                engine.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "VERO_UTTERANCE")
+            }
+        }
+
         triggeredByVoice = intent?.getBooleanExtra("FROM_WAKE_WORD", false) ?: false
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -88,7 +96,6 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
 
-        // Jeda listener Vosk agar mikrofon tidak bentrok dengan STT Indonesia
         sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
 
         btnAudioMode.setOnClickListener {
@@ -105,7 +112,7 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             triggeredByVoice = true
             tts?.stop()
             sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
-            mainHandler.postDelayed({ startListening() }, 120)
+            mainHandler.postDelayed({ startListening() }, 250)
         }
 
         btnSend.setOnClickListener {
@@ -141,7 +148,7 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (triggeredByVoice || intent?.action == Intent.ACTION_ASSIST) {
             triggeredByVoice = true
-            mainHandler.postDelayed({ startListening() }, 180)
+            mainHandler.postDelayed({ startListening() }, 280)
         }
     }
 
@@ -152,7 +159,7 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             triggeredByVoice = true
             tts?.stop()
             sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
-            mainHandler.postDelayed({ startListening() }, 180)
+            mainHandler.postDelayed({ startListening() }, 280)
         }
     }
 
@@ -310,13 +317,12 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakOut(text: String) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "VERO_UTTERANCE")
-    }
-
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale("id", "ID")
-            tts?.setSpeechRate(1.05f)
+        val engine = tts
+        if (engine != null && ttsReady) {
+            VeroVoiceHelper.configureJarvisIndonesianVoice(this, engine)
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "VERO_UTTERANCE")
+        } else {
+            pendingSpeech = text
         }
     }
 
@@ -325,7 +331,6 @@ class AssistActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         speechRecognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
-        // Hidupkan kembali pendengar Vosk saat popup ditutup
         sendWakeControl("com.siddiq.vero.RESUME_WAKE")
         super.onDestroy()
     }
