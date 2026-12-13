@@ -10,10 +10,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import org.vosk.Model
@@ -30,13 +33,32 @@ class VeroWakeService : Service(), RecognitionListener {
     private var wakePhrases: List<String> = listOf("hey vero", "hai vero")
     private var lastTriggerTime: Long = 0L
     private var isPausedForPopup: Boolean = false
+    private var popupConfirmedOpen: Boolean = false
+    private val serviceHandler = Handler(Looper.getMainLooper())
 
     private val defaultPhoneticAliases = listOf(
         "hey vero", "hai vero", "hi vero", "hey vera", "hai vera", "hi vera",
-        "hey hero", "hai hero", "hi hero", "hey zero", "hai zero", "hi zero",
-        "hey pharaoh", "hi pharaoh", "hey fero", "hi fero", "hey viral",
-        "hey barrel", "hey arrow", "a vero", "a vera", "a hero"
+        "hey very", "hai very", "hi very", "a very", "hay very", "eh very",
+        "hey hero", "hai hero", "hi hero", "a hero",
+        "hey zero", "hai zero", "hi zero", "a zero",
+        "hey pharaoh", "hi pharaoh", "hey faro", "hi faro", "hey varo", "hi varo",
+        "hey fero", "hi fero", "hey ferro", "hi ferro",
+        "hey beryl", "hi beryl", "hey bureau", "hi bureau",
+        "hey viral", "hey barrel", "hey arrow", "hey peril", "hey carol",
+        "a vero", "a vera", "hay vero", "eh vero", "hey bro"
     )
+
+    private val phoneticVeroRegex = Regex("\\b(hey|hai|hi|hay|eh|a)\\s+(v|f|b|h|z|ph)[aeiou]{1,2}[rl][aeiouy]{1,2}\\b")
+
+    private val popupWatchdogRunnable = Runnable {
+        if (isPausedForPopup && !popupConfirmedOpen) {
+            isPausedForPopup = false
+            broadcastStatus("⚠️ Popup terblokir! Aktifkan 'Muncul di Atas Aplikasi'")
+            if (model != null && speechService == null) {
+                startVoskListening()
+            }
+        }
+    }
 
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -45,8 +67,16 @@ class VeroWakeService : Service(), RecognitionListener {
                     isPausedForPopup = true
                     releaseMicrophoneCompletely()
                 }
+                "com.siddiq.vero.POPUP_OPENED" -> {
+                    popupConfirmedOpen = true
+                    isPausedForPopup = true
+                    serviceHandler.removeCallbacks(popupWatchdogRunnable)
+                    releaseMicrophoneCompletely()
+                }
                 "com.siddiq.vero.RESUME_WAKE" -> {
                     isPausedForPopup = false
+                    popupConfirmedOpen = false
+                    serviceHandler.removeCallbacks(popupWatchdogRunnable)
                     if (model != null && speechService == null) {
                         startVoskListening()
                     }
@@ -67,6 +97,7 @@ class VeroWakeService : Service(), RecognitionListener {
     private fun registerControlReceiver() {
         val filter = IntentFilter().apply {
             addAction("com.siddiq.vero.PAUSE_WAKE")
+            addAction("com.siddiq.vero.POPUP_OPENED")
             addAction("com.siddiq.vero.RESUME_WAKE")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -79,13 +110,23 @@ class VeroWakeService : Service(), RecognitionListener {
 
     private fun startForegroundNotification() {
         val channelId = "vero_wake_channel"
+        val popupChannelId = "vero_popup_trigger_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Vero Voice Listener",
-                NotificationManager.IMPORTANCE_LOW
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    channelId,
+                    "Vero Voice Listener",
+                    NotificationManager.IMPORTANCE_LOW
+                )
             )
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    popupChannelId,
+                    "Vero Popup Trigger",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
         }
 
         val openAppIntent = PendingIntent.getActivity(
@@ -172,8 +213,13 @@ class VeroWakeService : Service(), RecognitionListener {
         }
 
         val usesDefaultVero = wakePhrases.any { it.contains("vero") }
-        if (usesDefaultVero && defaultPhoneticAliases.any { alias -> normalized.contains(alias) }) {
-            return true
+        if (usesDefaultVero) {
+            if (defaultPhoneticAliases.any { alias -> normalized.contains(alias) }) {
+                return true
+            }
+            if (phoneticVeroRegex.containsMatchIn(normalized)) {
+                return true
+            }
         }
         return false
     }
@@ -181,13 +227,17 @@ class VeroWakeService : Service(), RecognitionListener {
     private fun checkAndTrigger(jsonHypothesis: String, key: String) {
         if (isPausedForPopup || jsonHypothesis.isBlank()) return
         try {
-            val text = JSONObject(jsonHypothesis).optString(key, "")
+            val text = JSONObject(jsonHypothesis).optString(key, "").trim()
+            if (text.isNotEmpty()) {
+                broadcastHeard(text)
+            }
             if (isWakePhraseDetected(text)) {
                 val now = System.currentTimeMillis()
                 if (now - lastTriggerTime < 2200L) return
                 lastTriggerTime = now
 
                 isPausedForPopup = true
+                popupConfirmedOpen = false
                 releaseMicrophoneCompletely()
 
                 val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
@@ -198,13 +248,47 @@ class VeroWakeService : Service(), RecognitionListener {
                     vibrator.vibrate(60)
                 }
 
-                val popup = Intent(applicationContext, AssistActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("FROM_WAKE_WORD", true)
-                }
-                startActivity(popup)
+                launchAssistPopup()
+                serviceHandler.removeCallbacks(popupWatchdogRunnable)
+                serviceHandler.postDelayed(popupWatchdogRunnable, 1600L)
             }
         } catch (_: Exception) {}
+    }
+
+    private fun launchAssistPopup() {
+        val popupIntent = Intent(applicationContext, AssistActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+            putExtra("FROM_WAKE_WORD", true)
+        }
+
+        try {
+            startActivity(popupIntent)
+        } catch (_: Exception) {}
+
+        if (!Settings.canDrawOverlays(this)) {
+            try {
+                val pendingPopup = PendingIntent.getActivity(
+                    this,
+                    99,
+                    popupIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val fullNotif = NotificationCompat.Builder(this, "vero_popup_trigger_channel")
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentTitle("✨ Vero Mendengarkan")
+                    .setContentText("Ketuk untuk membuka asisten suara Vero")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_CALL)
+                    .setFullScreenIntent(pendingPopup, true)
+                    .setAutoCancel(true)
+                    .build()
+                getSystemService(NotificationManager::class.java).notify(2, fullNotif)
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onPartialResult(hypothesis: String?) {
@@ -232,7 +316,15 @@ class VeroWakeService : Service(), RecognitionListener {
         })
     }
 
+    private fun broadcastHeard(heardText: String) {
+        sendBroadcast(Intent("com.siddiq.vero.SERVICE_STATUS").apply {
+            setPackage(packageName)
+            putExtra("heard", heardText)
+        })
+    }
+
     override fun onDestroy() {
+        serviceHandler.removeCallbacksAndMessages(null)
         try {
             unregisterReceiver(controlReceiver)
         } catch (_: Exception) {}

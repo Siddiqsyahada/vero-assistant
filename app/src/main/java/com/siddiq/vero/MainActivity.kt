@@ -6,11 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.speech.tts.TextToSpeech
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -23,19 +23,31 @@ import androidx.core.content.ContextCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvServiceStatus: TextView
+    private lateinit var tvHeardLive: TextView
+    private lateinit var tvOverlayStatus: TextView
     private lateinit var tvVoiceStatus: TextView
     private lateinit var etGasUrl: EditText
     private lateinit var etGasToken: EditText
+    private lateinit var etTtsApiKey: EditText
+    private lateinit var etTtsVoiceId: EditText
     private lateinit var etWakePhrases: EditText
     private lateinit var switchWakeWord: SwitchCompat
-    private lateinit var btnVoiceStyle: Button
+    private lateinit var btnTtsProvider: Button
+    private lateinit var btnOverlayPermission: Button
 
-    private var previewTts: TextToSpeech? = null
+    private var voiceManager: VeroVoiceManager? = null
+    private var suppressSwitchCallback = false
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val status = intent?.getStringExtra("status") ?: return
-            tvServiceStatus.text = status
+            val status = intent?.getStringExtra("status")
+            if (!status.isNullOrEmpty()) {
+                tvServiceStatus.text = status
+            }
+            val heard = intent?.getStringExtra("heard")
+            if (!heard.isNullOrEmpty()) {
+                tvHeardLive.text = "👂 Terakhir terdengar: \"$heard\""
+            }
         }
     }
 
@@ -44,27 +56,45 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         tvServiceStatus = findViewById(R.id.tvServiceStatus)
+        tvHeardLive = findViewById(R.id.tvHeardLive)
+        tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
         tvVoiceStatus = findViewById(R.id.tvVoiceStatus)
         etGasUrl = findViewById(R.id.etGasUrl)
         etGasToken = findViewById(R.id.etGasToken)
+        etTtsApiKey = findViewById(R.id.etTtsApiKey)
+        etTtsVoiceId = findViewById(R.id.etTtsVoiceId)
         etWakePhrases = findViewById(R.id.etWakePhrases)
         switchWakeWord = findViewById(R.id.switchWakeWord)
-        btnVoiceStyle = findViewById(R.id.btnVoiceStyle)
+        btnTtsProvider = findViewById(R.id.btnTtsProvider)
+        btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
 
         etGasUrl.setText(VeroPrefs.getGasUrl(this))
         etGasToken.setText(VeroPrefs.getGasToken(this))
+        etTtsApiKey.setText(VeroPrefs.getTtsApiKey(this))
+        etTtsVoiceId.setText(VeroPrefs.getTtsVoiceId(this))
         etWakePhrases.setText(VeroPrefs.getWakePhrasesRaw(this))
-        switchWakeWord.isChecked = VeroPrefs.isWakeEnabled(this)
-        updateVoiceStyleLabel()
 
+        suppressSwitchCallback = true
+        switchWakeWord.isChecked = VeroPrefs.isWakeEnabled(this)
+        suppressSwitchCallback = false
+
+        voiceManager = VeroVoiceManager(this) { statusLabel ->
+            tvVoiceStatus.text = statusLabel
+        }
+
+        updateTtsProviderLabel()
+        updateOverlayStatusUi()
         requestNeededPermissions()
-        initPreviewTts()
 
         findViewById<Button>(R.id.btnTestPopup).setOnClickListener {
             val intent = Intent(this, AssistActivity::class.java).apply {
                 putExtra("FROM_WAKE_WORD", true)
             }
             startActivity(intent)
+        }
+
+        btnOverlayPermission.setOnClickListener {
+            openOverlayPermissionSettings()
         }
 
         findViewById<Button>(R.id.btnSetDefaultAssist).setOnClickListener {
@@ -86,51 +116,48 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnVoiceStyle.setOnClickListener {
-            val nextStyle = (VeroPrefs.getVoiceStyle(this) + 1) % 3
-            VeroPrefs.setVoiceStyle(this, nextStyle)
-            updateVoiceStyleLabel()
-            previewTts?.let {
-                val res = VeroVoiceHelper.configureJarvisIndonesianVoice(this, it)
-                tvVoiceStatus.text = res.summaryLabel
-            }
+        btnTtsProvider.setOnClickListener {
+            val nextProvider = (VeroPrefs.getTtsProvider(this) + 1) % 3
+            VeroPrefs.setTtsProvider(this, nextProvider)
+            updateTtsProviderLabel()
+            voiceManager?.updateStatusSummary()
         }
 
         findViewById<Button>(R.id.btnTestVoice).setOnClickListener {
-            val tts = previewTts ?: return@setOnClickListener
-            val res = VeroVoiceHelper.configureJarvisIndonesianVoice(this, tts)
-            tvVoiceStatus.text = res.summaryLabel
-            tts.speak(
-                "Selamat datang kembali, Siddiq. Seluruh sistem keuangan terhubung dan siap menerima perintah.",
-                TextToSpeech.QUEUE_FLUSH,
-                null,
-                "VERO_TEST_VOICE"
+            saveCurrentInputsToPrefs(switchWakeWord.isChecked)
+            voiceManager?.updateStatusSummary()
+            voiceManager?.speak(
+                "Selamat datang kembali, Siddiq. Seluruh sistem keuangan telah sinkron dan siap menerima instruksi Anda."
             )
         }
 
-        findViewById<Button>(R.id.btnInstallIndonesianVoice).setOnClickListener {
-            try {
-                val installIntent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).apply {
-                    setPackage("com.google.android.tts")
+        switchWakeWord.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressSwitchCallback) return@setOnCheckedChangeListener
+            saveCurrentInputsToPrefs(isChecked)
+            if (isChecked) {
+                if (!Settings.canDrawOverlays(this)) {
+                    Toast.makeText(
+                        this,
+                        "Aktifkan izin 'Tampilkan di atas aplikasi lain' agar popup Vero bisa muncul otomatis!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    openOverlayPermissionSettings()
                 }
-                startActivity(installIntent)
-            } catch (_: Exception) {
-                try {
-                    startActivity(Intent("com.android.settings.TTS_SETTINGS"))
-                } catch (_: Exception) {
-                    startActivity(Intent(Settings.ACTION_SETTINGS))
-                }
+                stopService(Intent(this, VeroWakeService::class.java))
+                startWakeService()
+            } else {
+                stopWakeService()
             }
         }
 
         findViewById<Button>(R.id.btnSaveSettings).setOnClickListener {
-            val url = etGasUrl.text.toString().trim()
-            val token = etGasToken.text.toString().trim()
-            val phrases = etWakePhrases.text.toString().trim()
             val wake = switchWakeWord.isChecked
-
-            VeroPrefs.saveSettings(this, url, token, phrases, wake)
+            saveCurrentInputsToPrefs(wake)
+            voiceManager?.updateStatusSummary()
             if (wake) {
+                if (!Settings.canDrawOverlays(this)) {
+                    openOverlayPermissionSettings()
+                }
                 stopService(Intent(this, VeroWakeService::class.java))
                 startWakeService()
             } else {
@@ -144,20 +171,52 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun initPreviewTts() {
-        previewTts?.shutdown()
-        previewTts = VeroVoiceHelper.createIndonesianTts(this) { _, result ->
-            runOnUiThread {
-                tvVoiceStatus.text = result.summaryLabel
-            }
+    private fun saveCurrentInputsToPrefs(wakeEnabled: Boolean) {
+        VeroPrefs.saveSettings(
+            this,
+            etGasUrl.text.toString(),
+            etGasToken.text.toString(),
+            etWakePhrases.text.toString(),
+            wakeEnabled,
+            etTtsApiKey.text.toString(),
+            etTtsVoiceId.text.toString()
+        )
+    }
+
+    private fun openOverlayPermissionSettings() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
         }
     }
 
-    private fun updateVoiceStyleLabel() {
-        btnVoiceStyle.text = when (VeroPrefs.getVoiceStyle(this)) {
-            1 -> "🎭 Gaya: Natural Standar"
-            2 -> "🎭 Gaya: Cepat & Ringkas"
-            else -> "🎭 Gaya: J.A.R.V.I.S. (Tenang)"
+    private fun updateOverlayStatusUi() {
+        val granted = Settings.canDrawOverlays(this)
+        if (granted) {
+            tvOverlayStatus.text = "🪟 Izin Muncul di Atas Aplikasi: ✅ Aktif (Siap Popup)"
+            tvOverlayStatus.setTextColor(Color.parseColor("#34D399"))
+            btnOverlayPermission.text = "✅ Izin Muncul di Atas Aplikasi Sudah Aktif"
+            btnOverlayPermission.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#1E293B"))
+            btnOverlayPermission.setTextColor(Color.parseColor("#34D399"))
+        } else {
+            tvOverlayStatus.text = "🪟 Izin Muncul di Atas Aplikasi: ⚠️ BELUM AKTIF (Penyebab popup terblokir!)"
+            tvOverlayStatus.setTextColor(Color.parseColor("#FBBF24"))
+            btnOverlayPermission.text = "🪟 Izinkan Muncul di Atas Aplikasi (Wajib untuk 'Hey Vero')"
+            btnOverlayPermission.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#F59E0B"))
+            btnOverlayPermission.setTextColor(Color.parseColor("#0B1120"))
+        }
+    }
+
+    private fun updateTtsProviderLabel() {
+        btnTtsProvider.text = when (VeroPrefs.getTtsProvider(this)) {
+            1 -> "🧠 Engine: OpenAI TTS (Onyx)"
+            2 -> "📱 Engine: Suara Lokal HP"
+            else -> "🧠 Engine: ElevenLabs AI (J.A.R.V.I.S.)"
         }
     }
 
@@ -174,8 +233,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Refresh status suara jika user baru saja mengunduh paket suara Bahasa Indonesia
-        initPreviewTts()
+        updateOverlayStatusUi()
+        voiceManager?.updateStatusSummary()
     }
 
     override fun onStop() {
@@ -186,8 +245,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        previewTts?.stop()
-        previewTts?.shutdown()
+        voiceManager?.shutdown()
         super.onDestroy()
     }
 

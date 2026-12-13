@@ -8,7 +8,11 @@ object VeroPrefs {
     private const val KEY_GAS_TOKEN = "gas_token"
     private const val KEY_WAKE_PHRASES = "wake_phrases"
     private const val KEY_WAKE_ENABLED = "wake_enabled"
-    private const val KEY_VOICE_STYLE = "voice_style" // 0 = JARVIS (tenang), 1 = NATURAL, 2 = CEPAT
+    private const val KEY_TTS_PROVIDER = "tts_provider" // 0 = ElevenLabs AI, 1 = OpenAI TTS (Onyx), 2 = Lokal HP
+    private const val KEY_TTS_API_KEY = "tts_api_key"
+    private const val KEY_TTS_VOICE_ID = "tts_voice_id"
+
+    const val DEFAULT_ELEVENLABS_VOICE_ID = "onwK4e9ZLuTAKqWW03F9" // Daniel (Calm, authoritative male)
 
     fun getGasUrl(ctx: Context): String =
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -35,24 +39,43 @@ object VeroPrefs {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_WAKE_ENABLED, false)
 
-    fun getVoiceStyle(ctx: Context): Int =
+    fun getTtsProvider(ctx: Context): Int =
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getInt(KEY_VOICE_STYLE, 0)
+            .getInt(KEY_TTS_PROVIDER, 0)
 
-    fun setVoiceStyle(ctx: Context, style: Int) {
+    fun setTtsProvider(ctx: Context, provider: Int) {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putInt(KEY_VOICE_STYLE, style)
+            .putInt(KEY_TTS_PROVIDER, provider)
             .apply()
     }
 
-    fun saveSettings(ctx: Context, url: String, token: String, phrases: String, wakeEnabled: Boolean) {
+    fun getTtsApiKey(ctx: Context): String =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_TTS_API_KEY, "")?.trim().orEmpty()
+
+    fun getTtsVoiceId(ctx: Context): String =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_TTS_VOICE_ID, DEFAULT_ELEVENLABS_VOICE_ID)?.trim().orEmpty()
+            .ifEmpty { DEFAULT_ELEVENLABS_VOICE_ID }
+
+    fun saveSettings(
+        ctx: Context,
+        url: String,
+        token: String,
+        phrases: String,
+        wakeEnabled: Boolean,
+        ttsApiKey: String,
+        ttsVoiceId: String
+    ) {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_GAS_URL, url.trim())
             .putString(KEY_GAS_TOKEN, token.trim().ifEmpty { "VERO_RAHASIA_2026" })
             .putString(KEY_WAKE_PHRASES, phrases.trim().ifEmpty { "hey vero, hai vero" })
             .putBoolean(KEY_WAKE_ENABLED, wakeEnabled)
+            .putString(KEY_TTS_API_KEY, ttsApiKey.trim())
+            .putString(KEY_TTS_VOICE_ID, ttsVoiceId.trim().ifEmpty { DEFAULT_ELEVENLABS_VOICE_ID })
             .apply()
     }
 }

@@ -14,7 +14,6 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -41,14 +40,11 @@ class AssistActivity : AppCompatActivity() {
     private lateinit var btnSend: Button
 
     private var speechRecognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
-    private var ttsReady: Boolean = false
-    private var pendingSpeech: String? = null
+    private var voiceManager: VeroVoiceManager? = null
     private var lastSpeechText: String = ""
     private var triggeredByVoice: Boolean = true
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // 0 = AUTO (ikut mode HP / earphone), 1 = SELALU SUARA, 2 = BISU (TEKS SAJA)
     private var audioMode = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,15 +75,7 @@ class AssistActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.rootOverlay).setOnClickListener { finish() }
 
-        // Inisialisasi suara laki-laki Indonesia bergaya J.A.R.V.I.S.
-        tts = VeroVoiceHelper.createIndonesianTts(this) { engine, _ ->
-            ttsReady = true
-            val queued = pendingSpeech
-            if (!queued.isNullOrEmpty()) {
-                pendingSpeech = null
-                engine.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "VERO_UTTERANCE")
-            }
-        }
+        voiceManager = VeroVoiceManager(this)
 
         triggeredByVoice = intent?.getBooleanExtra("FROM_WAKE_WORD", false) ?: false
 
@@ -96,21 +84,21 @@ class AssistActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
 
-        sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
+        sendWakeControl("com.siddiq.vero.POPUP_OPENED")
 
         btnAudioMode.setOnClickListener {
             audioMode = (audioMode + 1) % 3
             updateAudioButtonLabel()
             if (audioMode == 2) {
-                tts?.stop()
+                voiceManager?.stop()
             } else if (audioMode == 1 && lastSpeechText.isNotEmpty()) {
-                speakOut(lastSpeechText)
+                voiceManager?.speak(lastSpeechText)
             }
         }
 
         btnMic.setOnClickListener {
             triggeredByVoice = true
-            tts?.stop()
+            voiceManager?.stop()
             sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
             mainHandler.postDelayed({ startListening() }, 250)
         }
@@ -157,8 +145,8 @@ class AssistActivity : AppCompatActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra("FROM_WAKE_WORD", false) || intent.action == Intent.ACTION_ASSIST) {
             triggeredByVoice = true
-            tts?.stop()
-            sendWakeControl("com.siddiq.vero.PAUSE_WAKE")
+            voiceManager?.stop()
+            sendWakeControl("com.siddiq.vero.POPUP_OPENED")
             mainHandler.postDelayed({ startListening() }, 280)
         }
     }
@@ -257,7 +245,7 @@ class AssistActivity : AppCompatActivity() {
                     tvReply.text = replyText
                     lastSpeechText = speechText
                     if (shouldSpeakOut()) {
-                        speakOut(speechText)
+                        voiceManager?.speak(speechText)
                     }
                 }
             } catch (e: Exception) {
@@ -316,21 +304,10 @@ class AssistActivity : AppCompatActivity() {
         return triggeredByVoice
     }
 
-    private fun speakOut(text: String) {
-        val engine = tts
-        if (engine != null && ttsReady) {
-            VeroVoiceHelper.configureJarvisIndonesianVoice(this, engine)
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "VERO_UTTERANCE")
-        } else {
-            pendingSpeech = text
-        }
-    }
-
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
-        tts?.stop()
-        tts?.shutdown()
+        voiceManager?.shutdown()
         sendWakeControl("com.siddiq.vero.RESUME_WAKE")
         super.onDestroy()
     }

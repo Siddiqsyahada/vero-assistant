@@ -23,7 +23,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Asisten Keuangan Pribadi • Suara Laki-Laki Natural Bahasa Indonesia"
+            android:text="Asisten Keuangan Pribadi • Suara AI Neural Manusiawi &amp; Wake-Word Offline"
             android:textColor="#94A3B8"
             android:textSize="13sp" />
 
@@ -45,11 +45,29 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvHeardLive"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="👂 Terakhir terdengar: -"
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvOverlayStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="🪟 Izin Muncul di Atas Aplikasi: Mengecek..."
+                android:textColor="#FBBF24"
+                android:textSize="12sp" />
+
+            <TextView
                 android:id="@+id/tvVoiceStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="🎙️ Mengecek mesin suara Bahasa Indonesia..."
+                android:text="🎙️ Mengecek mesin suara..."
                 android:textColor="#38BDF8"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -65,6 +83,18 @@
             android:textColor="#FFFFFF"
             android:textStyle="bold" />
 
+        <Button
+            android:id="@+id/btnOverlayPermission"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#F59E0B"
+            android:text="🪟 Izinkan Muncul di Atas Aplikasi (Wajib untuk 'Hey Vero')"
+            android:textAllCaps="false"
+            android:textColor="#0B1120"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -78,7 +108,7 @@
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#1E293B"
-                android:text="⚙️ Set Asisten Default"
+                android:text="⚙️ Asisten Default"
                 android:textAllCaps="false"
                 android:textColor="#E2E8F0"
                 android:textSize="12sp" />
@@ -135,7 +165,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="2. KARAKTER SUARA (GAYA J.A.R.V.I.S. INDONESIA)"
+            android:text="2. SUARA AI NEURAL (ANTI-ROBOT • GAYA J.A.R.V.I.S.)"
             android:textColor="#38BDF8"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -144,7 +174,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Memilih suara laki-laki Indonesia Google (IDE/IDC) dengan intonasi tenang &amp; berwibawa."
+            android:text="Gunakan API ElevenLabs (gratis 10.000 karakter/bln) atau OpenAI TTS agar suara manusiawi. Kosongkan API Key untuk pakai suara bawaan HP."
             android:textColor="#94A3B8"
             android:textSize="12sp" />
 
@@ -155,13 +185,13 @@
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btnVoiceStyle"
+                android:id="@+id/btnTtsProvider"
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:backgroundTint="#1E293B"
-                android:text="🎭 Gaya: J.A.R.V.I.S. (Tenang)"
+                android:text="🧠 Engine: ElevenLabs AI (J.A.R.V.I.S.)"
                 android:textAllCaps="false"
                 android:textColor="#E2E8F0"
                 android:textSize="12sp" />
@@ -180,16 +210,31 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btnInstallIndonesianVoice"
+        <EditText
+            android:id="@+id/etTtsApiKey"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_marginTop="8dp"
-            android:backgroundTint="#1E293B"
-            android:text="📥 Unduh / Pilih Paket Suara Bahasa Indonesia di HP"
-            android:textAllCaps="false"
-            android:textColor="#38BDF8"
-            android:textSize="12sp" />
+            android:background="@drawable/bg_input_box"
+            android:hint="Tempel API Key ElevenLabs (sk_...) atau OpenAI (sk-...)"
+            android:inputType="textVisiblePassword"
+            android:paddingHorizontal="12dp"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#64748B"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/etTtsVoiceId"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_input_box"
+            android:hint="Voice ID ElevenLabs (default: onwK4e9ZLuTAKqWW03F9 - Daniel)"
+            android:inputType="text"
+            android:paddingHorizontal="12dp"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#64748B"
+            android:textSize="13sp" />
 
         <TextView
             android:layout_width="match_parent"

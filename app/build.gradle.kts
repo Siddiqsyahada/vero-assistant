@@ -11,8 +11,8 @@ android {
         applicationId = "com.siddiq.vero"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "2.2-jarvis-id"
+        versionCode = 6
+        versionName = "2.4-neural-ai-voice"
     }
 
     buildTypes {
